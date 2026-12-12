@@ -1,8 +1,8 @@
-import './src/environment.js';
+import { config } from './src/config/env/env.client.js';
 import { defineConfig } from 'prisma/config';
 
 export default defineConfig({
   schema: 'prisma/schema.prisma',
   migrations: { path: 'prisma/migrations' },
-  datasource: { url: process.env.DATABASE_URL },
+  datasource: { url: config.db.url },
 });

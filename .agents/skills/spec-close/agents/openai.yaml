@@ -1,0 +1,4 @@
+interface:
+  display_name: "Spec Close"
+  short_description: "Publica, integra en dev y limpia ramas de Triply"
+  default_prompt: "Ejecuta $spec-close para publicar la especificación completada, fusionar su PR en dev si es posible y limpiar las ramas integradas."

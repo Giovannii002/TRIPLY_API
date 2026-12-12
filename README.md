@@ -22,7 +22,15 @@ pnpm dev
 
 El servidor inicia en `http://localhost:3000`. cross-env establece `NODE_ENV=development`, nodemon reinicia el servidor al editar JavaScript en `src/` y Morgan registra método, ruta, estado y duración sin la cadena de consulta. Las pruebas de entorno y rutas públicas funcionan sin MariaDB.
 
-Copia `.env.example` a `.env.development` o `.env.production` según corresponda. Las variables del proceso tienen prioridad, seguidas del archivo del entorno y finalmente de `.env`. Reserva este último para valores compartidos. Mantén las credenciales fuera de Git.
+Copia `.env.example` a `.env.development` para desarrollo. En producción usa variables del proceso o un archivo privado `.env.production`. Mantén las credenciales fuera de Git.
+
+| Variable | Fuentes en orden de prioridad |
+| --- | --- |
+| `NODE_ENV` | Proceso, por defecto `development` |
+| `PORT` | Proceso, archivo del entorno, `.env`, 3000 |
+| `DATABASE_URL` | Proceso, archivo del entorno |
+
+Si tenías `DATABASE_URL` en `.env`, muévela al archivo del entorno correspondiente. Una URL vacía deja la conexión sin configurar. Antes de cambiar de entorno, comprueba si tu terminal ya tiene una URL exportada, porque prevalece sobre ambos archivos.
 
 ## Producción
 
@@ -34,7 +42,23 @@ cross-env establece `NODE_ENV=production` y arranca Node sin nodemon ni Morgan. 
 
 ## MariaDB y Prisma
 
-Para MariaDB 12.3.4, configura `DATABASE_URL` con el formato del ejemplo y ejecuta `pnpm db:check`. La comprobación consulta la versión sin modificar datos. Las rutas públicas funcionan sin configurar la base. Los comandos de Prisma y de comprobación usan desarrollo por defecto. Para producción, establece `NODE_ENV=production` en el proceso antes de ejecutarlos.
+En MariaDB 12.3.4 crea una base vacía por entorno con una cuenta que tenga permiso para crear bases. Este ejemplo usa `triply_dev`. Para producción sustituye el nombre en ambas sentencias por el que corresponda, por ejemplo `triply_prod`.
+
+```sql
+CREATE DATABASE triply_dev CHARACTER SET utf8mb4 COLLATE utf8mb4_spanish_ci;
+
+SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME
+FROM information_schema.SCHEMATA
+WHERE SCHEMA_NAME = 'triply_dev';
+```
+
+Comprueba que devuelve `utf8mb4` y `utf8mb4_spanish_ci`. Revisa también las cláusulas de cada migración SQL, que pueden establecer otros valores por tabla.
+
+Descomenta `DATABASE_URL` en el archivo privado y sustituye el usuario, contraseña, servidor, puerto y base del ejemplo. Codifica los caracteres reservados de las credenciales, por ejemplo `@` como `%40`.
+
+Tras generar el cliente, ejecuta `pnpm db:check`. Muestra entorno, base seleccionada, versión, charset y collation mediante una consulta de lectura. Comprueba el destino antes de migrar. Si falta la URL o falla la conexión, el comando termina con código 1. Las rutas públicas siguen disponibles sin configurar la base.
+
+Prisma y la comprobación usan desarrollo por defecto. Para comprobar producción sin modificar el entorno de la terminal, ejecuta `pnpm exec cross-env NODE_ENV=production node src/db/check.js`. Para la CLI de Prisma establece también `NODE_ENV=production` en el proceso correspondiente.
 
 ### Migraciones del proyecto
 
@@ -54,7 +78,16 @@ La prueba inicia una instancia temporal en la interfaz local con un puerto libre
 
 ## Organización
 
-`src/server.js` inicia el proceso y `src/app.js` compone Express. Agrupa las nuevas rutas, reglas y consultas por funcionalidad en `src/features/<feature>/`. Usa `getDatabase()` de `src/db/client.js` para compartir el cliente en el proceso. Usa nombres en inglés para archivos, carpetas y rutas HTTP.
+`src/server.js` inicia el proceso y `src/app.js` compone Express. Agrupa las nuevas rutas, reglas y consultas por funcionalidad en `src/features/<feature>/`. Usa nombres en inglés para archivos, carpetas y rutas HTTP.
+
+Desde un módulo en `src/`, importa solo lo que necesites.
+
+```js
+import { config } from './config/env/env.client.js';
+import { getDatabase } from './config/db/db.client.js';
+```
+
+Solo `env.client.js` lee las variables de entorno. Expone `config.env.nodeEnv`, `config.env.port` y `config.db.url`. El módulo `db.client.js` exporta la configuración del pool como `poolConfig`. Evita imprimir estos objetos porque contienen credenciales. Llama a `getDatabase()` cuando necesites consultar la base. El proceso comparte una instancia de Prisma y el adaptador administra el pool. Evita cerrar el cliente después de cada petición.
 
 ## Rutas
 

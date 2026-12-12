@@ -74,10 +74,12 @@ test('MariaDB 12.3.4 · instalación, actualización, repetición y errores', as
     }
   }
   assert.match(sql('SELECT VERSION()'), /^12\.3\.4-MariaDB/);
-  sql('CREATE DATABASE fresh_install; CREATE DATABASE upgrade_test');
+  for (const name of ['fresh_install', 'upgrade_test']) {
+    sql(`CREATE DATABASE ${name} CHARACTER SET utf8mb4 COLLATE utf8mb4_spanish_ci`);
+  }
 
   // Ejecutar la configuración real sin leer los archivos .env del proyecto.
-  for (const file of ['prisma.config.js', 'src/environment.js', 'prisma/schema.prisma']) {
+  for (const file of ['prisma.config.js', 'src/config/env/env.client.js', 'prisma/schema.prisma']) {
     cpSync(file, join(cwd, file));
   }
   const migrations = join(cwd, 'prisma/migrations');
@@ -96,6 +98,7 @@ test('MariaDB 12.3.4 · instalación, actualización, repetición y errores', as
       assert.equal(result.status, 0, output);
     }
   }
+  writeFileSync(join(cwd, '.env'), `DATABASE_URL=${url('fresh_install')}`);
   deploy(undefined, /datasource.url|DATABASE_URL|datasource.*url/i);
   deploy(`mysql://root:${password}@127.0.0.1:1/unreachable`, /P1001/);
 
@@ -126,7 +129,38 @@ test('MariaDB 12.3.4 · instalación, actualización, repetición y errores', as
 
   const connected = { ...options, env: { ...env, DATABASE_URL: url('fresh_install') } };
   execFileSync(process.execPath, [cli, 'migrate', 'status'], connected);
-  execFileSync(process.execPath, [resolve('src/db/check.js')], connected);
+  function checkDatabase(overrides, expectedStatus) {
+    const result = spawnSync(process.execPath, [resolve('src/db/check.js')], {
+      ...options, env: { ...env, ...overrides },
+    });
+    assert.ifError(result.error);
+    const output = result.stdout + result.stderr;
+    assert.ok(!output.includes(password) && !output.includes('mysql://'), 'db:check expuso credenciales');
+    assert.equal(result.status, expectedStatus, output);
+    return output.trim().split(/\r?\n/);
+  }
+
+  const targets = [['development', 'fresh_install'], ['production', 'upgrade_test']];
+  for (const [mode, name] of targets) {
+    writeFileSync(join(cwd, `.env.${mode}`), `DATABASE_URL=${url(name)}`);
+  }
+  for (const [mode, name] of targets) {
+    const defaults = sql(`SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME
+      FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = '${name}'`);
+    assert.equal(defaults, 'utf8mb4\tutf8mb4_spanish_ci');
+    assert.deepEqual(checkDatabase({ NODE_ENV: mode }, 0), [
+      `Entorno: ${mode}`, `Base: ${name}`, `Versión: ${sql('SELECT VERSION()')}`,
+      'Charset: utf8mb4', 'Collation: utf8mb4_spanish_ci',
+    ]);
+  }
+  sql('CREATE DATABASE alternate_defaults CHARACTER SET latin1 COLLATE latin1_bin');
+  const alternate = checkDatabase({ DATABASE_URL: url('alternate_defaults') }, 0);
+  assert.deepEqual(alternate.slice(-2), ['Charset: latin1', 'Collation: latin1_bin']);
+  const rejected = url('fresh_install').replace(password, `wrong-${password}`);
+  assert.match(checkDatabase({ DATABASE_URL: rejected }, 1).join(' '), /No se pudo consultar/);
+  assert.equal(structure('upgrade_test'), schema);
+  assert.equal(history('upgrade_test'), upgraded);
+  assert.equal(sql('SELECT label, active FROM upgrade_test.migration_probe'), 'preserved\t1');
   // Con --test, Node puede contar el archivo como un éxito aunque no se ejecute ningún caso.
   const http = execFileSync(process.execPath, [
     '--test-reporter=tap', resolve('test/http.test.js'),

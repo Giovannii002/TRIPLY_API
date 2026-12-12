@@ -1,10 +1,11 @@
 import express from 'express';
+import { config } from './config/env/env.client.js';
 
 const app = express();
 
 app.disable('x-powered-by');
 
-if (process.env.NODE_ENV === 'development') {
+if (config.env.nodeEnv === 'development') {
   const { default: morgan } = await import('morgan');
   morgan.token('path', (req) => req.path);
   app.use(morgan(':method :path :status :response-time ms'));
