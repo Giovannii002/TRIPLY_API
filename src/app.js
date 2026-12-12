@@ -2,7 +2,8 @@ import express from 'express';
 import { config } from './config/env/env.client.js';
 import congregations from './modules/congregations/routes.js';
 import people from './modules/people/routes.js';
-import { congregationErrors, errors, peopleErrors } from './config/errors/errors.config.js';
+import suppliers from './modules/suppliers/routes.js';
+import { congregationErrors, errors, peopleErrors, supplierErrors } from './config/errors/errors.config.js';
 import { handleErrors, sendError } from './middleware/errors.middleware.js';
 
 const app = express();
@@ -37,6 +38,7 @@ app.get('/health',
 app.use('/congregations', congregations, handleErrors(congregationErrors));
 if (config.env.nodeEnv === 'development') {
 	app.use('/people', people, handleErrors(peopleErrors));
+	app.use('/suppliers', suppliers, handleErrors(supplierErrors));
 }
 
 // Responde a rutas sin manejador registrado.
