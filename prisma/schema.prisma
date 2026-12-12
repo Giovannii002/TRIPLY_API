@@ -11,6 +11,28 @@ model Congregation {
   id       Int     @id @default(autoincrement())
   name     String  @unique @db.VarChar(150)
   isActive Boolean @default(true) @map("is_active")
+  people   Person[]
 
   @@map("congregations")
+}
+
+enum Sex {
+  HOMBRE
+  MUJER
+}
+
+model Person {
+  id               Int          @id @default(autoincrement())
+  firstName        String       @map("first_name") @db.VarChar(100)
+  paternalLastName String       @map("paternal_last_name") @db.VarChar(100)
+  maternalLastName String       @map("maternal_last_name") @db.VarChar(100)
+  sex              Sex
+  birthDate        DateTime?    @map("birth_date") @db.Date
+  phone            String?      @db.VarChar(10)
+  congregationId   Int          @map("id_congregation")
+  congregation     Congregation @relation(fields: [congregationId], references: [id])
+  isActive         Boolean      @default(true) @map("is_active")
+
+  @@index([firstName, paternalLastName, maternalLastName])
+  @@map("people")
 }

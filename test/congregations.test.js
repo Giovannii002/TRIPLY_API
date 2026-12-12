@@ -85,6 +85,8 @@ test('fallos de conexión aislados y validación previa a consultar MariaDB', t 
 		const origin = 'http://127.0.0.1:' + server.address().port;
 		try {
 			for (const [method, path, body] of [
+				['POST', '/people', { firstName: 'Ana' }],
+				['PATCH', '/people/1', { confirmHomonym: true }],
 				['POST', '/congregations', { name: ' ', isActive: true }],
 				['PATCH', '/congregations/1', {}],
 				['PATCH', '/congregations/1x', { isActive: false }],
@@ -95,7 +97,8 @@ test('fallos de conexión aislados y validación previa a consultar MariaDB', t 
 				assert.equal(response.status, 400);
 				assert.deepEqual(await response.json(), { error: 'Solicitud inválida' });
 			}
-			for (const [path, status] of [['/health', 200], ['/congregations?isActive=false', 400],
+			for (const [path, status] of [['/health', 200], ['/people/0', 400], ['/people?page=0', 400],
+				['/people', 503], ['/congregations?isActive=false', 400],
 				['/congregations/0', 400], ['/congregations', 503]]) {
 				const response = await fetch(origin + path);
 				assert.equal(response.status, status);
