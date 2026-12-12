@@ -36,3 +36,21 @@ model Person {
   @@index([firstName, paternalLastName, maternalLastName])
   @@map("people")
 }
+
+enum SupplierType {
+  TRANSPORTE
+  HOSPEDAJE
+}
+
+model Supplier {
+  id             Int          @id @default(autoincrement())
+  commercialName String       @map("commercial_name") @db.VarChar(150)
+  type           SupplierType
+  contactName    String?      @map("contact_name") @db.VarChar(150)
+  phone          String?      @db.VarChar(10)
+  email          String?      @db.VarChar(150)
+  isActive       Boolean      @default(true) @map("is_active")
+
+  @@unique([commercialName, type])
+  @@map("suppliers")
+}

@@ -25,6 +25,7 @@ export const checkCongregations = async () => {
 	const create = name => request('POST', '', { name }, 201);
 	try {
 		assert.equal((await fetch(`http://127.0.0.1:${server.address().port}/people`)).status, 404);
+		assert.equal((await fetch(`http://127.0.0.1:${server.address().port}/suppliers`)).status, 404);
 		assert.deepEqual(await list(), []);
 		const row = await create('  Centro  ');
 		assert.ok(Number.isInteger(row.id) && row.id > 0);

@@ -25,6 +25,11 @@ export const congregationErrors = new Map([
 	['P2025', { status: 404, message: 'Congregación no encontrada' }],
 ]);
 
+export const supplierErrors = new Map([
+	['P2002', { status: 409, message: 'Ya existe un proveedor con ese nombre comercial y tipo' }],
+	['P2025', { status: 404, message: 'Proveedor no encontrado' }],
+]);
+
 // Crea un error por operación sin incluir datos personales en el diagnóstico.
 const failure = code => {
 	// Conserva la pila de la petición que originó el fallo.

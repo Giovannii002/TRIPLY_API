@@ -133,8 +133,19 @@ test('MariaDB 12.3.4 · instalación, actualización, repetición y errores', as
 		VALUES (1, 0x4ECC83, 0x50454ECC8341, 0x4ECC83, 'MUJER', 1, 1),
 		       (2, 0xC391, 0x5045C39141, 0xC391, 'MUJER', 1, 0)`);
 	const priorPeople = history('catalog_test');
+	const collation = '20261212000300_people_name_collation';
+	cpSync(join('prisma/migrations', collation), join(projectMigrations, collation), { recursive: true });
+	deploy(catalogUrl, null, project);
+	const beforeSuppliers = history('catalog_test');
 	cpSync('prisma/migrations', projectMigrations, { recursive: true });
 	deploy(catalogUrl, null, project);
+	const suppliers = sql('SHOW CREATE TABLE catalog_test.suppliers');
+	assert.match(suppliers, /PRIMARY KEY .`id`./);
+	assert.match(suppliers, /UNIQUE KEY .*\(`commercial_name`,\s*`type`\)/);
+	assert.match(suppliers, /COLLATE=utf8mb4_uca1400_spanish_ai_ci/);
+	assert.equal(sql("SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY ORDINAL_POSITION) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='catalog_test' AND TABLE_NAME='suppliers'"),
+		'id,commercial_name,type,contact_name,phone,email,is_active');
+	sql("INSERT INTO catalog_test.suppliers (commercial_name, type, is_active) VALUES ('RESERVADO', 'TRANSPORTE', 0)");
 	assert.equal(sql(`SELECT id, HEX(first_name), HEX(paternal_last_name), HEX(maternal_last_name), id_congregation, is_active
 		FROM catalog_test.people ORDER BY id`), '1\tC391\t5045C39141\tC391\t1\t1\n2\tC391\t5045C39141\tC391\t1\t0');
 	assert.equal(sql(`SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='catalog_test' AND TABLE_NAME='people'
@@ -144,6 +155,8 @@ test('MariaDB 12.3.4 · instalación, actualización, repetición y errores', as
 	assert.equal(sql('SELECT name FROM catalog_test.congregations'), 'Anterior');
 	sql("DELETE FROM catalog_test.congregations WHERE name = 'Anterior'");
 	const applied = history('catalog_test');
+	assert.ok(applied.startsWith(beforeSuppliers + '\n'));
+	assert.match(applied, /create_suppliers/);
 	assert.ok(applied.startsWith(priorPeople + '\n'));
 	assert.match(applied, /people_name_collation/);
 	assert.equal(applied.split('\n')[0], previous);
@@ -175,18 +188,24 @@ test('MariaDB 12.3.4 · instalación, actualización, repetición y errores', as
 
 	// Fuerza un fallo en una baja concreta para verificar que se revierte la operación completa.
 	sql("ALTER TABLE catalog_test.people ADD CONSTRAINT reject_deactivation CHECK (first_name <> 'REVERTIR' OR is_active = 1)");
-	const peopleTest = spawnSync(process.execPath, ['--input-type=module', '-e',
-		`import { checkPeople } from '${new URL('./people.js', import.meta.url)}'; await checkPeople();`,
+	const developmentTest = spawnSync(process.execPath, ['--input-type=module', '-e',
+		`import { checkPeople } from '${new URL('./people.js', import.meta.url)}';
+		import { checkSuppliers } from '${new URL('./suppliers.js', import.meta.url)}';
+		await checkPeople();
+		await checkSuppliers();`,
 	], { ...options, cwd: project, env: { ...env, NODE_ENV: 'development', DATABASE_URL: catalogUrl } });
-	assert.ifError(peopleTest.error);
-	assert.doesNotMatch(peopleTest.stdout, /PEREZ|MARIA|0123456789/);
-	assert.ok(!(peopleTest.stdout + peopleTest.stderr).includes(password), 'Se expuso la contraseña temporal');
-	assert.equal(peopleTest.status, 0, peopleTest.stderr);
+	assert.ifError(developmentTest.error);
+	assert.doesNotMatch(developmentTest.stdout + developmentTest.stderr, /CASA|FICTICIO|contacto@example|0987654321/i);
+	assert.doesNotMatch(developmentTest.stdout, /PEREZ|MARIA|0123456789/);
+	assert.ok(!(developmentTest.stdout + developmentTest.stderr).includes(password), 'Se expuso la contraseña temporal');
+	assert.equal(developmentTest.status, 0, developmentTest.stderr);
 	const savedPeople = sql('SELECT * FROM catalog_test.people ORDER BY id');
+	const savedSuppliers = sql('SELECT * FROM catalog_test.suppliers ORDER BY id');
 	assert.ok(savedPeople);
 	deploy(catalogUrl, null, project);
 	assert.equal(history('catalog_test'), applied);
 	assert.equal(sql('SELECT * FROM catalog_test.people ORDER BY id'), savedPeople);
+	assert.equal(sql('SELECT * FROM catalog_test.suppliers ORDER BY id'), savedSuppliers);
 
 	cpSync(`integration/migrations/${first}`, join(migrations, first), { recursive: true });
 	deploy(url('upgrade_test'));

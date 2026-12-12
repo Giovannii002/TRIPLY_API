@@ -153,6 +153,29 @@ Ejemplo de búsqueda: `GET /people?firstName=ANA&lastName=PEREZ&congregationId=2
 
 Desactivar una congregación desactiva a todas sus personas en la misma transacción. Reactivar la congregación conserva las bajas individuales. Para reactivar a una persona, envía `{"isActive":true}` mediante PATCH. El destino de un alta, traslado o reactivación debe estar activo. Una congregación inactiva devuelve 409 y una referencia inexistente devuelve 404.
 
+### Proveedores
+
+El [catálogo de proveedores](specs/005-suppliers/1.spec.md) se habilita en desarrollo sin autenticación. Usa datos ficticios. Aplica las migraciones y genera Prisma Client antes de iniciar la API.
+
+| Método y ruta | Resultado |
+| --- | --- |
+| POST /suppliers | 201 con el proveedor activo |
+| GET /suppliers | 200 con una página de proveedores |
+| GET /suppliers/1 | 200 con el detalle o 404 si no existe |
+| PATCH /suppliers/1 | 200 con el proveedor actualizado |
+
+Alta mínima con `Content-Type: application/json`
+
+```json
+{"commercialName":"Hotel Central","type":"HOSPEDAJE"}
+```
+
+Cada proveedor tiene un solo tipo, `TRANSPORTE` o `HOSPEDAJE`. El nombre comercial y el tipo forman una clave única, incluso para inactivos. Una colisión devuelve 409. Los nombres se guardan en mayúsculas y NFC con un máximo de 150 caracteres. El único contacto admite `contactName`, `phone` de diez dígitos como texto y `email` de hasta 150 caracteres. Son opcionales. En PATCH omite campos para conservarlos o envía `null` para retirar datos de contacto.
+
+Ejemplo de búsqueda por igualdad sin distinguir acentos, `GET /suppliers?commercialName=HOTEL%20CENTRAL&type=HOSPEDAJE&page=1&pageSize=20`. Puedes combinar esos filtros con `id` e `isActive`. Se muestran activos por defecto e inactivos con `isActive=false`. El orden es nombre comercial, tipo e ID. El tamaño máximo de página es 100.
+
+El estado es de solo lectura. Enviar `isActive` en el cuerpo devuelve 400. La 005 permite editar el tipo y no incluye bajas. Al incorporar los contratos deberá bloquearse el cambio de tipo y la baja si existe algún contrato activo.
+
 ### Errores generales
 
 Las rutas inexistentes y los errores devuelven respuestas JSON. Un cuerpo JSON mal formado recibe HTTP 400 con `{"error":"JSON inválido"}`. Los demás errores 4xx del analizador conservan su estado y devuelven `{"error":"Solicitud inválida"}`.
