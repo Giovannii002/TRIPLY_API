@@ -6,6 +6,12 @@ TRIPLY API es un proyecto personal y de portafolio. Buscamos decisiones explicab
 
 Todos los archivos y carpetas del proyecto deben tener nombres en inglés, incluidas las especificaciones y las migraciones. Usar también el inglés para los segmentos y parámetros de las rutas HTTP, por ejemplo `/trips/:tripId`. Esta regla permite mantener en español la documentación y los mensajes de la API.
 
+### Columnas de la base de datos
+
+- Todas las columnas se nombran en inglés y en `snake_case` minúsculo. Mantener `camelCase` en Prisma, JavaScript y la API. Cuando los nombres difieran, usar `@map` en el campo de Prisma, por ejemplo `lastName String @map("last_name")`.
+- La columna de clave primaria de cada tabla se llama `id`.
+- Toda referencia a otra tabla usa el prefijo `id_` seguido del nombre de la entidad de destino en singular y `snake_case`, incluso sin restricción de clave foránea. Por ejemplo, `congregationId Int @map("id_congregation")` y `roomTypeId Int @map("id_room_type")`.
+
 ## Funciones en JavaScript
 
 Indentar el JavaScript propio con tabuladores, uno por nivel. Anteponer a cada función, incluidos los callbacks, un comentario breve en español que explique su finalidad. Verificar la sangría con `pnpm lint` y corregirla con `pnpm lint:fix`. Revisar los comentarios al modificar el comportamiento.

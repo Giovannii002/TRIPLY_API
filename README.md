@@ -126,6 +126,33 @@ Usa el ID devuelto para consultar o editar. PATCH admite uno o ambos campos y co
 
 Los errores siguen la forma `{"error":"Congregación no encontrada"}`. Una solicitud inválida devuelve 400, un ID inexistente 404, un nombre duplicado 409 y una conexión no disponible 503.
 
+### Personas
+
+El [catálogo de personas](specs/004-people/1.spec.md) se habilita únicamente en `development`. Usa datos ficticios. No hay autenticación. Aplica las migraciones y genera el cliente Prisma antes de utilizar la API, incluida la baja de congregaciones.
+
+La API normaliza nombre y apellidos a Unicode NFC en altas, ediciones y filtros. La migración `people_name_collation` compone la Ñ en datos previos y usa `utf8mb4_uca1400_spanish_ai_ci` en esas tres columnas. Pérez y Perez coinciden. Peña y Pena se distinguen.
+
+| Método y ruta | Resultado |
+| --- | --- |
+| POST /people | 201 con ID generado y estado activo |
+| GET /people | 200 con un arreglo paginado de personas activas por defecto |
+| GET /people/1 | 200 con el detalle, incluso si la persona está inactiva |
+| PATCH /people/1 | 200 con los cambios y el mismo ID |
+
+Ejemplo de alta con el ID de una congregación activa.
+
+```json
+{"firstName":"Ana","paternalLastName":"López","maternalLastName":"Pérez","sex":"MUJER","congregationId":2,"birthDate":"2000-02-29","phone":"0123456789"}
+```
+
+Nombre y apellidos se guardan en mayúsculas, con un máximo de 100 caracteres por campo. `sex` admite `HOMBRE` y `MUJER`. La fecha de nacimiento y el teléfono son opcionales. Envía una fecha válida no futura en `YYYY-MM-DD` y el teléfono como texto de diez dígitos. En PATCH, omite campos para conservarlos o usa `null` para retirar fecha o teléfono.
+
+Si el nombre completo coincide con otra persona, incluso inactiva o de otra congregación, el alta o cambio de nombre devuelve 409 sin escribir. Consulta las coincidencias y repite la operación con `"confirmHomonym":true` solo si son personas distintas. La confirmación no modifica la otra identidad ni permite usar una congregación inactiva.
+
+Ejemplo de búsqueda: `GET /people?firstName=ANA&lastName=PEREZ&congregationId=2&page=1&pageSize=20`. Los filtros son opcionales y se combinan por igualdad, sin distinguir acentos. `lastName` busca en ambos apellidos. También puedes filtrar por `id` y consultar inactivos con `isActive=false`. El orden es apellido paterno, materno, nombre e ID. La página inicial es 1 y el tamaño predeterminado es 20, con máximo 100.
+
+Desactivar una congregación desactiva a todas sus personas en la misma transacción. Reactivar la congregación conserva las bajas individuales. Para reactivar a una persona, envía `{"isActive":true}` mediante PATCH. El destino de un alta, traslado o reactivación debe estar activo. Una congregación inactiva devuelve 409 y una referencia inexistente devuelve 404.
+
 ### Errores generales
 
 Las rutas inexistentes y los errores devuelven respuestas JSON. Un cuerpo JSON mal formado recibe HTTP 400 con `{"error":"JSON inválido"}`. Los demás errores 4xx del analizador conservan su estado y devuelven `{"error":"Solicitud inválida"}`.
