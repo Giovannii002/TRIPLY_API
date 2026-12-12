@@ -1,40 +1,42 @@
 import express from 'express';
 import { config } from './config/env/env.client.js';
+import congregations from './modules/congregations/routes.js';
+import { congregationErrors, errors } from './config/errors/errors.config.js';
+import { handleErrors, sendError } from './middleware/errors.middleware.js';
 
 const app = express();
 
 app.disable('x-powered-by');
 
 if (config.env.nodeEnv === 'development') {
-  const { default: morgan } = await import('morgan');
-  morgan.token('path', (req) => req.path);
-  app.use(morgan(':method :path :status :response-time ms'));
+	const { default: morgan } = await import('morgan');
+	// Omite la cadena de consulta al registrar la ruta.
+	morgan.token('path', (req) => req.path);
+	app.use(morgan(':method :path :status :response-time ms'));
 }
 
 app.use(express.json());
 
-app.get('/', (req, res) => {
-  res.json({ message: 'Bienvenido a TRIPLY API' });
-});
+// GET WELCOME MESSAGE
+app.get('/',
+	// Confirma que la API recibe peticiones.
+	(req, res) => {
+		res.json({ message: 'Bienvenido a TRIPLY API' });
+	}
+);
 
-app.get('/health', (req, res) => {
-  res.json({ status: 'ok' });
-});
+// GET HEALTH STATUS
+app.get('/health',
+	// Informa la salud del proceso sin depender de MariaDB.
+	(req, res) => {
+		res.json({ status: 'ok' });
+	}
+);
 
-app.use((req, res) => {
-  res.status(404).json({ error: 'Ruta no encontrada' });
-});
+app.use('/congregations', congregations, handleErrors(congregationErrors));
 
-app.use((err, req, res, next) => {
-  const status = err.status >= 400 && err.status < 500 ? err.status : 500;
-
-  if (status === 500) {
-    console.error(err);
-    return res.status(500).json({ error: 'Error interno del servidor' });
-  }
-
-  const error = err.type === 'entity.parse.failed' ? 'JSON inválido' : 'Solicitud inválida';
-  res.status(status).json({ error });
-});
+// Responde a rutas sin manejador registrado.
+app.use((req, res) => sendError(res, errors.routeNotFound));
+app.use(handleErrors());
 
 export default app;

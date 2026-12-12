@@ -5,14 +5,17 @@ import { config } from '../env/env.client.js';
 export const poolConfig = config.db.url;
 let client;
 
-export function getDatabase() {
-  if (!poolConfig) throw new Error('Falta DATABASE_URL');
-  if (!client) {
-    const url = URL.parse(poolConfig);
-    if (url?.protocol !== 'mysql:' || !url.hostname || url.pathname.length < 2) {
-      throw new Error('DATABASE_URL inválida');
-    }
-    client = new PrismaClient({ adapter: new PrismaMariaDb(poolConfig) });
-  }
-  return client;
-}
+export class DatabaseConfigurationError extends Error {}
+
+// Inicializa Prisma en el primer acceso y comparte el cliente del proceso.
+export const getDatabase = () => {
+	if (!poolConfig) throw new DatabaseConfigurationError('Falta DATABASE_URL');
+	if (!client) {
+		const url = URL.parse(poolConfig);
+		if (url?.protocol !== 'mysql:' || !url.hostname || url.pathname.length < 2) {
+			throw new DatabaseConfigurationError('DATABASE_URL inválida');
+		}
+		client = new PrismaClient({ adapter: new PrismaMariaDb(poolConfig) });
+	}
+	return client;
+};
