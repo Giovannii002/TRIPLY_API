@@ -1,0 +1,9 @@
+[marketplaces.triply]
+source_type = "local"
+source = "."
+
+[plugins."ponytail@triply"]
+enabled = true
+
+[plugins."caveman@triply"]
+enabled = true
