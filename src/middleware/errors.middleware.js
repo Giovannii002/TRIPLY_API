@@ -1,5 +1,5 @@
 import { DatabaseConfigurationError } from '../config/db/db.client.js';
-import { connectionCodes, errors } from '../config/errors/errors.config.js';
+import { errors, isConnectionError } from '../config/errors/errors.config.js';
 
 // Envía solo el mensaje público definido por la aplicación.
 export const sendError = (res, { status, message }) => res.status(status).json({ error: message });
@@ -12,7 +12,7 @@ export const handleErrors = moduleErrors => {
 
 		const mapped = moduleErrors?.get(err.code);
 		if (mapped) return sendError(res, mapped);
-		if (err instanceof DatabaseConfigurationError || connectionCodes.has(err.code)) {
+		if (err instanceof DatabaseConfigurationError || isConnectionError(err)) {
 			return sendError(res, errors.unavailable);
 		}
 		if (err.type === 'entity.parse.failed') return sendError(res, errors.invalidJson);
