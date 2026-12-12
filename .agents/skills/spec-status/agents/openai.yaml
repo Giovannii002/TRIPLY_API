@@ -1,0 +1,4 @@
+interface:
+  display_name: "Spec Status"
+  short_description: "Identifica la especificación activa y el siguiente paso"
+  default_prompt: "Usa $spec-status para identificar la especificación activa de Triply y recomendar el siguiente paso."
