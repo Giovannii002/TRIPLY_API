@@ -4,7 +4,7 @@ API con Node.js, Express y pnpm. Usa JavaScript con módulos ES.
 
 ## Requisitos
 
-- Node.js 22.12 o posterior de la serie 22, o Node.js 24 en adelante
+- Node.js 22.12 o posterior de la serie 22, o Node.js 24 en adelante. Para ESLint en la serie 22 usa al menos 22.13.
 - pnpm 12.29.0
 
 Si usas nvm, activa primero una versión instalada de Node con `nvm use <version>`.
@@ -16,6 +16,7 @@ En PowerShell, puedes usar `pnpm.cmd` si la política de ejecución bloquea `pnp
 pnpm install --frozen-lockfile
 pnpm exec prisma validate
 pnpm db:generate
+pnpm lint
 pnpm test
 pnpm dev
 ```
@@ -58,11 +59,13 @@ Descomenta `DATABASE_URL` en el archivo privado y sustituye el usuario, contrase
 
 Tras generar el cliente, ejecuta `pnpm db:check`. Muestra entorno, base seleccionada, versión, charset y collation mediante una consulta de lectura. Comprueba el destino antes de migrar. Si falta la URL o falla la conexión, el comando termina con código 1. Las rutas públicas siguen disponibles sin configurar la base.
 
-Prisma y la comprobación usan desarrollo por defecto. Para comprobar producción sin modificar el entorno de la terminal, ejecuta `pnpm exec cross-env NODE_ENV=production node src/db/check.js`. Para la CLI de Prisma establece también `NODE_ENV=production` en el proceso correspondiente.
+Prisma y la comprobación usan desarrollo por defecto. Para comprobar producción sin modificar el entorno de la terminal, ejecuta `pnpm exec cross-env NODE_ENV=production node src/config/db/db.check.js`. Para la CLI de Prisma establece también `NODE_ENV=production` en el proceso correspondiente.
 
 ### Migraciones del proyecto
 
-El esquema inicial aún no tiene modelos. Cuando se defina el primero, sigue estos pasos.
+La migración inicial crea `congregations`. Para preparar una base vacía, comprueba primero el destino con `pnpm db:check`. Aplica el SQL versionado con `pnpm exec prisma migrate deploy`, comprueba el historial con `pnpm exec prisma migrate status` y genera el cliente con `pnpm db:generate` antes de iniciar la API.
+
+Para cambiar el esquema en desarrollo, sigue estos pasos.
 
 1. Edita `prisma/schema.prisma`. En una base de desarrollo con permisos para crear una base auxiliar, ejecuta `pnpm exec prisma migrate dev --create-only --name <name>`. Sustituye `<name>` por un nombre descriptivo en inglés.
 2. Revisa el SQL, aplica con `pnpm exec prisma migrate dev` y regenera el cliente con `pnpm db:generate`. Versiona el esquema y `prisma/migrations/` juntos. Corrige migraciones ya aplicadas mediante otra migración.
@@ -74,11 +77,17 @@ Si una migración falla, revisa el historial y los cambios parciales antes de re
 
 Ejecuta `pnpm test:migrations` después de generar el cliente. Requiere los binarios de MariaDB 12.3.4 para Windows. Si están en otra carpeta, define `MARIADB_BIN` en la terminal con la ruta a `bin`. La ruta predeterminada es `C:\Program Files\MariaDB 12.3\bin`.
 
-La prueba inicia una instancia temporal en la interfaz local con un puerto libre y credenciales aleatorias. Usa dos bases desechables para comparar una instalación limpia y una actualización con datos. También comprueba la repetición, los errores y el historial. Al terminar, cierra la instancia y elimina sus archivos. Los ejemplos de `integration/migrations/` son exclusivos de esta prueba. La prueba ignora la conexión del proyecto.
+La prueba inicia una instancia temporal en la interfaz local con un puerto libre y credenciales aleatorias. Aplica las migraciones de `prisma/migrations/` en una base vacía, ejercita el catálogo por HTTP y repite el despliegue con datos. En bases separadas utiliza los ejemplos de `integration/migrations/` para comparar una instalación limpia y una actualización y comprobar errores e historial. La prueba ignora la conexión del proyecto y elimina la instancia temporal al terminar.
 
 ## Organización
 
-`src/server.js` inicia el proceso y `src/app.js` compone Express. Agrupa las nuevas rutas, reglas y consultas por funcionalidad en `src/features/<feature>/`. Usa nombres en inglés para archivos, carpetas y rutas HTTP.
+`src/server.js` inicia el proceso y `src/app.js` compone Express. Cada módulo de negocio vive en `src/modules/<module>/`. Usa nombres en inglés para archivos, carpetas y rutas HTTP.
+
+En [congregaciones](src/modules/congregations/), `schema.js` declara las entradas con Zod. Cada endpoint de `routes.js` pasa el esquema a [validateSchema](src/middleware/validateSchema.middleware.js) antes del controlador. Una entrada inválida recibe HTTP 400. Con datos válidos, `controller.js` lee `res.locals.validated`, invoca `services.js` y responde. El servicio aplica las reglas del catálogo y `model.js` consulta Prisma.
+
+Los errores comunes y los de cada módulo se definen en [errors.config.js](src/config/errors/errors.config.js). Para personalizar un módulo, crea un mapa de códigos a `{ status, message }` y registra [handleErrors](src/middleware/errors.middleware.js) después de su router en `src/app.js`, como en `app.use('/congregations', congregations, handleErrors(congregationErrors))`. Los fallos de conexión comparten el 503. Los errores inesperados devuelven 500 con un mensaje genérico.
+
+Usa funciones flecha con un comentario breve sobre su propósito y tabuladores para la sangría. Ejecuta `pnpm lint` para comprobar el formato y `pnpm lint:fix` para corregirlo. La [configuración de ESLint](eslint.config.js) excluye dependencias y código generado.
 
 Desde un módulo en `src/`, importa solo lo que necesites.
 
@@ -93,6 +102,31 @@ Solo `env.client.js` lee las variables de entorno. Expone `config.env.nodeEnv`, 
 
 - `GET /`: mensaje de bienvenida.
 - `GET /health`: devuelve `{ "status": "ok" }`.
+
+### Congregaciones
+
+El [catálogo](specs/003-congregations/1.spec.md) requiere la migración inicial. Las escrituras usan `Content-Type: application/json`. Esta versión carece de autenticación.
+
+| Método y ruta | Ejemplo de cuerpo | Respuesta |
+| --- | --- | --- |
+| POST /congregations | `{"name":"Centro"}` | 201 con la congregación activa |
+| GET /congregations | Sin cuerpo ni parámetros | 200 con las activas en orden alfabético o `[]` |
+| GET /congregations/1 | Sin cuerpo | 200 con el registro, incluso inactivo |
+| PATCH /congregations/1 | `{"name":"Centro Norte"}` | 200 con el registro actualizado |
+| PATCH /congregations/1 | `{"isActive":false}` | 200 con el mismo ID y estado inactivo |
+| PATCH /congregations/1 | `{"isActive":true}` | 200 con el registro reactivado |
+
+Ejemplo de respuesta al crear una congregación con ID generado.
+
+```json
+{"id":1,"name":"Centro","isActive":true}
+```
+
+Usa el ID devuelto para consultar o editar. PATCH admite uno o ambos campos y conserva los omitidos. El nombre debe tener de 1 a 150 caracteres tras recortar los espacios exteriores. El índice único incluye registros inactivos. «Belén» y «BELEN» coinciden, mientras «Peña» y «Pena» se distinguen.
+
+Los errores siguen la forma `{"error":"Congregación no encontrada"}`. Una solicitud inválida devuelve 400, un ID inexistente 404, un nombre duplicado 409 y una conexión no disponible 503.
+
+### Errores generales
 
 Las rutas inexistentes y los errores devuelven respuestas JSON. Un cuerpo JSON mal formado recibe HTTP 400 con `{"error":"JSON inválido"}`. Los demás errores 4xx del analizador conservan su estado y devuelven `{"error":"Solicitud inválida"}`.
 

@@ -6,6 +6,12 @@ TRIPLY API es un proyecto personal y de portafolio. Buscamos decisiones explicab
 
 Todos los archivos y carpetas del proyecto deben tener nombres en inglés, incluidas las especificaciones y las migraciones. Usar también el inglés para los segmentos y parámetros de las rutas HTTP, por ejemplo `/trips/:tripId`. Esta regla permite mantener en español la documentación y los mensajes de la API.
 
+## Funciones en JavaScript
+
+Indentar el JavaScript propio con tabuladores, uno por nivel. Anteponer a cada función, incluidos los callbacks, un comentario breve en español que explique su finalidad. Verificar la sangría con `pnpm lint` y corregirla con `pnpm lint:fix`. Revisar los comentarios al modificar el comportamiento.
+
+Usar exclusivamente funciones flecha en el código propio de Triply, incluidas la configuración, las pruebas y los scripts. Declarar las funciones con nombre mediante `const` o `export const` antes de su primer uso. Para operaciones asíncronas usar `async` antes de los parámetros. Esta convención también se aplica a los callbacks.
+
 ## Flujo SDD
 
 1. **Especificar:** copiar `specs/template/` a `specs/NNN-feature-name/` según su guía y completar `1.spec.md`. Describir el problema, el alcance, las reglas y criterios de aceptación observables. Registrar las dudas sin inventar requisitos.
@@ -31,7 +37,19 @@ Una funcionalidad o cambio de comportamiento requiere especificación. Una corre
 
 ## Arquitectura y SOLID
 
-Organizar por funcionalidad cuando aparezcan funcionalidades de negocio. Mantener `app.js` para componer Express y `server.js` para arrancar el proceso. La base actual no necesita capas vacías.
+Organizar cada módulo de negocio en `src/modules/<module>/`. Mantener `app.js` para componer Express y `server.js` para arrancar el proceso. Seguir la cadena `routes.js → validateSchema → controller.js → services.js → model.js`.
+
+- `schema.js` define en Zod los parámetros de ruta, consulta y cuerpo admitidos por cada operación, sus límites y transformaciones.
+- `routes.js` registra cada ruta con su esquema mediante `validateSchema(schema)` antes del controlador.
+- `controller.js` consume los datos validados de `res.locals.validated` y traduce los resultados exitosos a respuestas HTTP.
+- `services.js` aplica las reglas de negocio sin depender de Express ni Prisma.
+- `model.js` centraliza las consultas y propaga los errores de persistencia. Es el único archivo de cada módulo que accede a Prisma mediante el cliente compartido.
+
+Para cada endpoint HTTP, seguir el [formato de congregaciones](src/modules/congregations/routes.js). Encabezar el bloque con un comentario de operación en inglés y mayúsculas. Escribir el método y la ruta en la primera línea de la llamada, cada middleware en su propia línea y el controlador al final, con un tabulador de sangría. Cerrar con `);` en una línea aparte y separar los bloques con una línea en blanco. En las rutas con funciones en línea, conservar también el comentario de propósito en español.
+
+Definir los errores públicos comunes y los específicos de cada módulo en `src/config/errors/errors.config.js`. Registrar `handleErrors` de `src/middleware/errors.middleware.js` después del router en `app.js`. Mantener los códigos de Prisma y los mensajes de error fuera de controladores, servicios y modelos.
+
+Compartir `src/middleware/validateSchema.middleware.js` entre módulos. El middleware rechaza entradas inválidas con HTTP 400 y detiene la petición. Evitar duplicar validaciones de entrada en controladores y servicios. Mantener las reglas que requieren datos persistidos en la capa que las aplica.
 
 - **Responsabilidad única:** los handlers traducen HTTP; los casos de uso resuelven reglas de negocio; los adaptadores acceden a servicios o persistencia. Separarlos cuando exista esa responsabilidad.
 - **Abierto/cerrado:** introducir puntos de extensión cuando existan variantes concretas. No construir un sistema de plugins para necesidades hipotéticas.

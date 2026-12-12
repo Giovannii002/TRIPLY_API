@@ -14,166 +14,201 @@ const cli = resolve('node_modules/prisma/build/index.js');
 const first = '001_create_probe';
 const second = '002_add_active';
 
+// Comprueba migraciones, diagnóstico y catálogo en una instancia desechable.
 test('MariaDB 12.3.4 · instalación, actualización, repetición y errores', async (t) => {
-  const cwd = mkdtempSync(resolve('node_modules/triply-migrations-'));
-  const data = mkdtempSync(join(tmpdir(), 'triply-mariadb-'));
-  const password = randomUUID();
-  const env = { ...process.env };
-  delete env.DATABASE_URL;
-  // El proceso hijo debe iniciar su propio ejecutor de pruebas HTTP.
-  delete env.NODE_TEST_CONTEXT;
-  const options = { cwd, env, windowsHide: true, encoding: 'utf8', timeout: 30000 };
-  const listener = createServer().listen(0, '127.0.0.1');
-  await once(listener, 'listening');
-  const { port } = listener.address();
-  listener.close();
-  await once(listener, 'close');
+	const cwd = mkdtempSync(resolve('node_modules/triply-migrations-'));
+	const data = mkdtempSync(join(tmpdir(), 'triply-mariadb-'));
+	const password = randomUUID();
+	const env = { ...process.env };
+	delete env.DATABASE_URL;
+	// El proceso hijo debe iniciar su propio ejecutor de pruebas HTTP.
+	delete env.NODE_TEST_CONTEXT;
+	const options = { cwd, env, windowsHide: true, encoding: 'utf8', timeout: 30000 };
+	const listener = createServer().listen(0, '127.0.0.1');
+	await once(listener, 'listening');
+	const { port } = listener.address();
+	listener.close();
+	await once(listener, 'close');
 
-  function sql(statement) {
-    return execFileSync(join(bin, 'mariadb.exe'), [
-      '--no-defaults', '--skip-ssl', '--host=127.0.0.1', `--port=${port}`,
-      '--user=root', '--batch', '--skip-column-names', '--execute', statement,
-    ], { ...options, env: { ...env, MYSQL_PWD: password }, stdio: 'pipe' }).trim();
-  }
+	// Consulta el servidor temporal sin pasar la contraseña como argumento.
+	const sql = (statement) => {
+		return execFileSync(join(bin, 'mariadb.exe'), [
+			'--no-defaults', '--skip-ssl', '--host=127.0.0.1', `--port=${port}`,
+			'--user=root', '--batch', '--skip-column-names', '--execute', statement,
+		], { ...options, env: { ...env, MYSQL_PWD: password }, stdio: 'pipe' }).trim();
+	};
 
-  let server;
-  t.after(async () => {
-    try {
-      if (server?.pid && server.exitCode === null) {
-        const stopped = once(server, 'exit');
-        try {
-          sql('SHUTDOWN');
-        } finally {
-          const timer = setTimeout(() => server.kill(), 5000);
-          await stopped;
-          clearTimeout(timer);
-        }
-      }
-    } finally {
-      for (const dir of [cwd, data]) rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
-    }
-  });
+	let server;
+	// Detiene MariaDB y limpia los archivos incluso si falla una prueba.
+	t.after(async () => {
+		try {
+			if (server?.pid && server.exitCode === null) {
+				const stopped = once(server, 'exit');
+				try {
+					sql('SHUTDOWN');
+				} finally {
+					// Finaliza el servidor si no responde al apagado normal.
+					const timer = setTimeout(() => server.kill(), 5000);
+					await stopped;
+					clearTimeout(timer);
+				}
+			}
+		} finally {
+			for (const dir of [cwd, data]) rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+		}
+	});
 
-  const init = spawnSync(join(bin, 'mariadb-install-db.exe'), [
-    `--datadir=${data}`, `--password=${password}`, `--port=${port}`, '--silent',
-  ], options);
-  assert.equal(init.status, 0, 'Comprueba MARIADB_BIN y los permisos de la carpeta temporal');
-  server = spawn(join(bin, 'mariadbd.exe'), [
-    '--no-defaults', `--datadir=${data}`, '--bind-address=127.0.0.1', `--port=${port}`,
-    '--innodb-buffer-pool-size=32M',
-  ], { windowsHide: true, stdio: 'ignore' });
-  await once(server, 'spawn');
-  for (let i = 0; i < 50; i++) {
-    assert.equal(server.exitCode, null, 'MariaDB terminó durante el inicio');
-    try {
-      sql('SELECT 1');
-      break;
-    } catch (error) {
-      if (i === 49) throw error;
-      await delay(200);
-    }
-  }
-  assert.match(sql('SELECT VERSION()'), /^12\.3\.4-MariaDB/);
-  for (const name of ['fresh_install', 'upgrade_test']) {
-    sql(`CREATE DATABASE ${name} CHARACTER SET utf8mb4 COLLATE utf8mb4_spanish_ci`);
-  }
+	const init = spawnSync(join(bin, 'mariadb-install-db.exe'), [
+		`--datadir=${data}`, `--password=${password}`, `--port=${port}`, '--silent',
+	], options);
+	assert.equal(init.status, 0, 'Comprueba MARIADB_BIN y los permisos de la carpeta temporal');
+	server = spawn(join(bin, 'mariadbd.exe'), [
+		'--no-defaults', `--datadir=${data}`, '--bind-address=127.0.0.1', `--port=${port}`,
+		'--innodb-buffer-pool-size=32M',
+	], { windowsHide: true, stdio: 'ignore' });
+	await once(server, 'spawn');
+	for (let i = 0; i < 50; i++) {
+		assert.equal(server.exitCode, null, 'MariaDB terminó durante el inicio');
+		try {
+			sql('SELECT 1');
+			break;
+		} catch (error) {
+			if (i === 49) throw error;
+			await delay(200);
+		}
+	}
+	assert.match(sql('SELECT VERSION()'), /^12\.3\.4-MariaDB/);
+	for (const name of ['fresh_install', 'upgrade_test']) {
+		sql(`CREATE DATABASE ${name} CHARACTER SET utf8mb4 COLLATE utf8mb4_spanish_ci`);
+	}
 
-  // Ejecutar la configuración real sin leer los archivos .env del proyecto.
-  for (const file of ['prisma.config.js', 'src/config/env/env.client.js', 'prisma/schema.prisma']) {
-    cpSync(file, join(cwd, file));
-  }
-  const migrations = join(cwd, 'prisma/migrations');
-  const url = (db) => `mysql://root:${password}@127.0.0.1:${port}/${db}`;
-  function deploy(databaseUrl, expectedError) {
-    const result = spawnSync(process.execPath, [cli, 'migrate', 'deploy'], {
-      ...options, env: { ...env, DATABASE_URL: databaseUrl },
-    });
-    assert.ifError(result.error);
-    const output = result.stdout + result.stderr;
-    assert.ok(!output.includes(password), 'Prisma expuso la contraseña');
-    if (expectedError) {
-      assert.notEqual(result.status, 0);
-      assert.match(output, expectedError);
-    } else {
-      assert.equal(result.status, 0, output);
-    }
-  }
-  writeFileSync(join(cwd, '.env'), `DATABASE_URL=${url('fresh_install')}`);
-  deploy(undefined, /datasource.url|DATABASE_URL|datasource.*url/i);
-  deploy(`mysql://root:${password}@127.0.0.1:1/unreachable`, /P1001/);
+	// Ejecutar la configuración real sin leer los archivos .env del proyecto.
+	const project = join(cwd, 'project');
+	for (const file of ['prisma.config.js', 'src/config/env/env.client.js', 'prisma/schema.prisma']) {
+		cpSync(file, join(cwd, file));
+		cpSync(file, join(project, file));
+	}
+	const migrations = join(cwd, 'prisma/migrations');
+	// Construye la conexión de cada base de prueba.
+	const url = (db) => `mysql://root:${password}@127.0.0.1:${port}/${db}`;
+	// Aplica el historial seleccionado y comprueba los fallos previstos.
+	const deploy = (databaseUrl, expectedError, directory = cwd) => {
+		const result = spawnSync(process.execPath, [cli, 'migrate', 'deploy'], {
+			...options, cwd: directory, env: { ...env, DATABASE_URL: databaseUrl },
+		});
+		assert.ifError(result.error);
+		const output = result.stdout + result.stderr;
+		assert.ok(!output.includes(password), 'Prisma expuso la contraseña');
+		if (expectedError) {
+			assert.notEqual(result.status, 0);
+			assert.match(output, expectedError);
+		} else {
+			assert.equal(result.status, 0, output);
+		}
+	};
+	writeFileSync(join(cwd, '.env'), `DATABASE_URL=${url('fresh_install')}`);
+	deploy(undefined, /datasource.url|DATABASE_URL|datasource.*url/i);
+	deploy(`mysql://root:${password}@127.0.0.1:1/unreachable`, /P1001/);
 
-  const history = (db) => sql(`SELECT id, migration_name, checksum, finished_at
-    FROM ${db}._prisma_migrations WHERE finished_at IS NOT NULL ORDER BY migration_name`);
-  const structure = (db) => sql(`SHOW CREATE TABLE ${db}.migration_probe`);
-  cpSync(`integration/migrations/${first}`, join(migrations, first), { recursive: true });
-  deploy(url('upgrade_test'));
-  const initial = history('upgrade_test');
-  assert.match(initial, /001_create_probe/);
-  sql("INSERT INTO upgrade_test.migration_probe VALUES (1, 'preserved')");
+	// Captura las migraciones completadas para detectar reaplicaciones.
+	const history = (db) => sql(`SELECT id, migration_name, checksum, finished_at
+		FROM ${db}._prisma_migrations WHERE finished_at IS NOT NULL ORDER BY migration_name`);
+	// Obtiene el DDL de control para comparar instalaciones.
+	const structure = (db) => sql(`SHOW CREATE TABLE ${db}.migration_probe`);
 
-  cpSync(`integration/migrations/${second}`, join(migrations, second), { recursive: true });
-  deploy(url('fresh_install'));
-  const clean = history('fresh_install');
-  assert.equal(clean.split('\n').length, 2);
-  const schema = structure('fresh_install');
-  deploy(url('fresh_install'));
-  assert.equal(history('fresh_install'), clean);
-  assert.equal(structure('fresh_install'), schema);
-  deploy(url('upgrade_test'));
-  const upgraded = history('upgrade_test');
-  assert.equal(upgraded.split('\n')[0], initial);
-  assert.equal(upgraded.split('\n').length, 2);
-  assert.match(upgraded, /002_add_active/);
-  assert.equal(structure('upgrade_test'), structure('fresh_install'));
-  assert.equal(sql('SELECT label, active FROM upgrade_test.migration_probe WHERE id = 1'), 'preserved\t1');
+	sql('CREATE DATABASE catalog_test CHARACTER SET utf8mb4 COLLATE utf8mb4_spanish_ci');
+	cpSync('prisma/migrations', join(project, 'prisma/migrations'), { recursive: true });
+	const catalogUrl = url('catalog_test');
+	deploy(catalogUrl, null, project);
+	const applied = history('catalog_test');
+	assert.match(applied, /create_congregations/);
+	const table = sql('SHOW CREATE TABLE catalog_test.congregations');
+	assert.match(table, /UNIQUE KEY .*congregations_name_key/);
+	assert.match(table, /CHARSET=utf8mb4 COLLATE=utf8mb4_spanish_ci/);
+	const catalog = spawnSync(process.execPath, ['--input-type=module', '-e',
+		`import { checkCongregations } from '${new URL('./congregations.js', import.meta.url)}'; await checkCongregations();`,
+	], { ...options, cwd: project, env: { ...env, NODE_ENV: 'production', DATABASE_URL: catalogUrl } });
+	assert.ifError(catalog.error);
+	assert.ok(!(catalog.stdout + catalog.stderr).includes(password), 'El catálogo expuso la contraseña');
+	assert.equal(catalog.status, 0, catalog.stderr);
+	// Guarda los nombres en hexadecimal para comparar Unicode sin depender de la consola.
+	const rows = () => sql('SELECT id, HEX(name), is_active FROM catalog_test.congregations ORDER BY id');
+	const before = rows();
+	assert.equal(before.split('\n').length, 7);
+	deploy(catalogUrl, null, project);
+	assert.equal(history('catalog_test'), applied);
+	assert.equal(rows(), before);
 
-  const connected = { ...options, env: { ...env, DATABASE_URL: url('fresh_install') } };
-  execFileSync(process.execPath, [cli, 'migrate', 'status'], connected);
-  function checkDatabase(overrides, expectedStatus) {
-    const result = spawnSync(process.execPath, [resolve('src/db/check.js')], {
-      ...options, env: { ...env, ...overrides },
-    });
-    assert.ifError(result.error);
-    const output = result.stdout + result.stderr;
-    assert.ok(!output.includes(password) && !output.includes('mysql://'), 'db:check expuso credenciales');
-    assert.equal(result.status, expectedStatus, output);
-    return output.trim().split(/\r?\n/);
-  }
+	cpSync(`integration/migrations/${first}`, join(migrations, first), { recursive: true });
+	deploy(url('upgrade_test'));
+	const initial = history('upgrade_test');
+	assert.match(initial, /001_create_probe/);
+	sql("INSERT INTO upgrade_test.migration_probe VALUES (1, 'preserved')");
 
-  const targets = [['development', 'fresh_install'], ['production', 'upgrade_test']];
-  for (const [mode, name] of targets) {
-    writeFileSync(join(cwd, `.env.${mode}`), `DATABASE_URL=${url(name)}`);
-  }
-  for (const [mode, name] of targets) {
-    const defaults = sql(`SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME
-      FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = '${name}'`);
-    assert.equal(defaults, 'utf8mb4\tutf8mb4_spanish_ci');
-    assert.deepEqual(checkDatabase({ NODE_ENV: mode }, 0), [
-      `Entorno: ${mode}`, `Base: ${name}`, `Versión: ${sql('SELECT VERSION()')}`,
-      'Charset: utf8mb4', 'Collation: utf8mb4_spanish_ci',
-    ]);
-  }
-  sql('CREATE DATABASE alternate_defaults CHARACTER SET latin1 COLLATE latin1_bin');
-  const alternate = checkDatabase({ DATABASE_URL: url('alternate_defaults') }, 0);
-  assert.deepEqual(alternate.slice(-2), ['Charset: latin1', 'Collation: latin1_bin']);
-  const rejected = url('fresh_install').replace(password, `wrong-${password}`);
-  assert.match(checkDatabase({ DATABASE_URL: rejected }, 1).join(' '), /No se pudo consultar/);
-  assert.equal(structure('upgrade_test'), schema);
-  assert.equal(history('upgrade_test'), upgraded);
-  assert.equal(sql('SELECT label, active FROM upgrade_test.migration_probe'), 'preserved\t1');
-  // Con --test, Node puede contar el archivo como un éxito aunque no se ejecute ningún caso.
-  const http = execFileSync(process.execPath, [
-    '--test-reporter=tap', resolve('test/http.test.js'),
-  ], connected);
-  assert.match(http, /^# pass [1-9]\d*$/m, 'Debe aprobarse al menos una prueba HTTP');
-  assert.equal(history('fresh_install'), clean);
-  assert.equal(structure('fresh_install'), schema);
+	cpSync(`integration/migrations/${second}`, join(migrations, second), { recursive: true });
+	deploy(url('fresh_install'));
+	const clean = history('fresh_install');
+	assert.equal(clean.split('\n').length, 2);
+	const schema = structure('fresh_install');
+	deploy(url('fresh_install'));
+	assert.equal(history('fresh_install'), clean);
+	assert.equal(structure('fresh_install'), schema);
+	deploy(url('upgrade_test'));
+	const upgraded = history('upgrade_test');
+	assert.equal(upgraded.split('\n')[0], initial);
+	assert.equal(upgraded.split('\n').length, 2);
+	assert.match(upgraded, /002_add_active/);
+	assert.equal(structure('upgrade_test'), structure('fresh_install'));
+	assert.equal(sql('SELECT label, active FROM upgrade_test.migration_probe WHERE id = 1'), 'preserved\t1');
 
-  const broken = join(migrations, '003_invalid');
-  mkdirSync(broken);
-  writeFileSync(join(broken, 'migration.sql'), 'ALTER TABLE migration_probe ADD COLUMN ;');
-  deploy(url('upgrade_test'), /P3018/);
-  assert.equal(history('upgrade_test'), upgraded);
-  assert.equal(sql(`SELECT COUNT(*) FROM upgrade_test._prisma_migrations
-    WHERE migration_name = '003_invalid' AND finished_at IS NULL`), '1');
+	const connected = { ...options, env: { ...env, DATABASE_URL: url('fresh_install') } };
+	execFileSync(process.execPath, [cli, 'migrate', 'status'], connected);
+	// Verifica el diagnóstico en un entorno aislado y revisa su salida.
+	const checkDatabase = (overrides, expectedStatus) => {
+		const result = spawnSync(process.execPath, [resolve('src/config/db/db.check.js')], {
+			...options, env: { ...env, ...overrides },
+		});
+		assert.ifError(result.error);
+		const output = result.stdout + result.stderr;
+		assert.ok(!output.includes(password) && !output.includes('mysql://'), 'db:check expuso credenciales');
+		assert.equal(result.status, expectedStatus, output);
+		return output.trim().split(/\r?\n/);
+	};
+
+	const targets = [['development', 'fresh_install'], ['production', 'upgrade_test']];
+	for (const [mode, name] of targets) {
+		writeFileSync(join(cwd, `.env.${mode}`), `DATABASE_URL=${url(name)}`);
+	}
+	for (const [mode, name] of targets) {
+		const defaults = sql(`SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME
+			FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = '${name}'`);
+		assert.equal(defaults, 'utf8mb4\tutf8mb4_spanish_ci');
+		assert.deepEqual(checkDatabase({ NODE_ENV: mode }, 0), [
+			`Entorno: ${mode}`, `Base: ${name}`, `Versión: ${sql('SELECT VERSION()')}`,
+			'Charset: utf8mb4', 'Collation: utf8mb4_spanish_ci',
+		]);
+	}
+	sql('CREATE DATABASE alternate_defaults CHARACTER SET latin1 COLLATE latin1_bin');
+	const alternate = checkDatabase({ DATABASE_URL: url('alternate_defaults') }, 0);
+	assert.deepEqual(alternate.slice(-2), ['Charset: latin1', 'Collation: latin1_bin']);
+	const rejected = url('fresh_install').replace(password, `wrong-${password}`);
+	assert.match(checkDatabase({ DATABASE_URL: rejected }, 1).join(' '), /No se pudo consultar/);
+	assert.equal(structure('upgrade_test'), schema);
+	assert.equal(history('upgrade_test'), upgraded);
+	assert.equal(sql('SELECT label, active FROM upgrade_test.migration_probe'), 'preserved\t1');
+	// Con --test, Node puede contar el archivo como un éxito aunque no se ejecute ningún caso.
+	const http = execFileSync(process.execPath, [
+		'--test-reporter=tap', resolve('test/http.test.js'),
+	], connected);
+	assert.match(http, /^# pass [1-9]\d*$/m, 'Debe aprobarse al menos una prueba HTTP');
+	assert.equal(history('fresh_install'), clean);
+	assert.equal(structure('fresh_install'), schema);
+
+	const broken = join(migrations, '003_invalid');
+	mkdirSync(broken);
+	writeFileSync(join(broken, 'migration.sql'), 'ALTER TABLE migration_probe ADD COLUMN ;');
+	deploy(url('upgrade_test'), /P3018/);
+	assert.equal(history('upgrade_test'), upgraded);
+	assert.equal(sql(`SELECT COUNT(*) FROM upgrade_test._prisma_migrations
+		WHERE migration_name = '003_invalid' AND finished_at IS NULL`), '1');
 });

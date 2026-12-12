@@ -6,3 +6,11 @@ generator client {
 datasource db {
   provider = "mysql"
 }
+
+model Congregation {
+  id       Int     @id @default(autoincrement())
+  name     String  @unique @db.VarChar(150)
+  isActive Boolean @default(true) @map("is_active")
+
+  @@map("congregations")
+}
